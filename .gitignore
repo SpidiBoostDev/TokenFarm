@@ -1,0 +1,12 @@
+.env
+.env.*
+!.env.example
+build_config.py
+telegram-relay.json
+settings.json
+*.exe
+*.zip
+dist/
+build/
+__pycache__/
+.vercel/
