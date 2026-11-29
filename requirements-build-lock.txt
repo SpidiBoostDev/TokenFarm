@@ -1,0 +1,8 @@
+Pillow==13.0.0
+mss==10.2.0
+numpy==2.3.5
+opencv-python-headless==4.13.0.92
+keyboard==0.13.5
+tesserocr==2.13.0
+pyinstaller==6.22.3
+pyinstaller-hooks-contrib==2026.10
