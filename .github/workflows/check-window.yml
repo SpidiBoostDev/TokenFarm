@@ -1,0 +1,47 @@
+name: Check Windows process cleanup
+on:
+  workflow_run:
+    workflows: ["Windows release"]
+    types: [completed]
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  close-window:
+    if: github.event.workflow_run.conclusion == 'success'
+    runs-on: windows-2022
+    timeout-minutes: 8
+    steps:
+      - name: Fetch published executable
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_COMMIT: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          $release = gh api "repos/$env:GH_REPO/releases" | ConvertFrom-Json |
+            ForEach-Object { $_ } | Where-Object target_commitish -eq $env:RELEASE_COMMIT | Select-Object -First 1
+          if (-not $release) { throw 'No release for the tested commit' }
+          gh release download $release.tag_name --pattern '*.exe' --pattern update.json
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $app = (Get-Content -Raw update.json | ConvertFrom-Json).files.app
+          if ((Get-FileHash $app.name).Hash -ne $app.sha256) { throw 'Executable hash mismatch' }
+      - name: Open twice and close the original window
+        run: |
+          $exe = (Get-ChildItem TokenFarm_v*.exe).FullName
+          $name = [IO.Path]::GetFileNameWithoutExtension($exe)
+          $first = Start-Process $exe -ArgumentList '--skip-update' -PassThru
+          $deadline = (Get-Date).AddSeconds(90)
+          do {
+            Start-Sleep -Milliseconds 400
+            $window = Get-Process -Name $name -ErrorAction SilentlyContinue |
+              Where-Object { $_.Path -eq $exe -and $_.MainWindowTitle -eq 'TokenFarm' } |
+              Select-Object -First 1
+          } until ($window -or $first.HasExited -or (Get-Date) -gt $deadline)
+          if (-not $window) { throw 'Application window did not appear' }
+          $second = Start-Process $exe -ArgumentList '--skip-update' -PassThru
+          if (-not $second.WaitForExit(60000)) { throw 'Duplicate instance did not exit' }
+          if ($first.HasExited -or -not $window.CloseMainWindow()) { throw 'Could not close the original window' }
+          if (-not $first.WaitForExit(60000)) { throw 'Original process did not exit' }
+          $left = Get-Process -Name $name -ErrorAction SilentlyContinue | Where-Object Path -eq $exe
+          if ($left) { throw 'A TokenFarm process remained after closing the window' }
+          Write-Host 'Duplicate exited, window closed, zero TokenFarm processes remain.'
