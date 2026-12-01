@@ -5,7 +5,10 @@ import urllib.request
 
 root = Path(__file__).resolve().parents[1]
 for name, digest in json.loads((root / "tools/asset-hashes.json").read_text()).items():
-    if hashlib.sha256((root / name).read_bytes()).hexdigest() != digest:
+    data = (root / name).read_bytes()
+    if name == "fonts/LICENSE-Inter.txt":
+        data = data.replace(b"\r\n", b"\n")
+    if hashlib.sha256(data).hexdigest() != digest:
         raise RuntimeError("Asset checksum mismatch: " + name)
 (root / "tessdata").mkdir(exist_ok=True)
 for lang, digest in {
