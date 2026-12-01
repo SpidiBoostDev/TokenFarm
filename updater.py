@@ -127,7 +127,7 @@ def apply_changes(folder, stage, changes):
         for name in (entry["old"], entry["new"]):
             if name is not None and (Path(name).name != name or
                 not (name in permitted or re.fullmatch(r"TokenFarm_v\d+\.\d+\.\d+\.exe", name)
-                     or name == Path(sys.executable).name)):
+                    )):
                 raise ValueError("Небезопасный путь обновления")
         if entry["new"] and sha256(stage / entry["new"]) != entry["sha256"]:
             raise ValueError("Файл обновления поврежден")
@@ -185,8 +185,28 @@ def start_process(exe, arguments=()):
 def apply_pending(plan_file):
     plan_file = Path(plan_file).resolve()
     stage = plan_file.parent
+    base = Path(os.environ["LOCALAPPDATA"]) / "TokenFarm" / "updates"
+    if (stage.parent != base.resolve() or not stage.name.startswith("stage-")
+            or plan_file.name != "plan.json"
+            or Path(sys.executable).resolve() != stage / "installer.exe"):
+        raise ValueError("Недопустимая папка установщика")
     plan = json.loads(plan_file.read_text(encoding="utf-8"))
-    folder = Path(plan["folder"])
+    original = Path(plan["original"]).resolve()
+    folder = original.parent
+    new_name = f"TokenFarm_v{VERSION}.exe"
+    match = re.fullmatch(r"TokenFarm_v(\d+\.\d+\.\d+)\.exe", original.name)
+    if (not match or version_tuple(match[1]) >= version_tuple(VERSION)
+            or folder != Path(plan["folder"]).resolve() or plan["new_exe"] != new_name
+            or plan["arguments"] not in ([], ["--test-telegram"], ["--self-test"])
+            or sha256(stage / new_name) != sha256(sys.executable)):
+        raise ValueError("Недопустимый план перезапуска")
+    manifest = validate_manifest(json.loads((stage / "manifest.json").read_text(encoding="utf-8")))
+    if manifest["version"] != VERSION or plan["changes"] != plan_changes(folder, original, manifest):
+        raise ValueError("План обновления не соответствует установленным файлам")
+    if any(change["new"] == "Test-Telegram.cmd" for change in plan["changes"]):
+        expected = f'@echo off\r\nstart "" "%~dp0{new_name}" --test-telegram\r\n'.encode()
+        if (stage / "Test-Telegram.cmd").read_bytes() != expected:
+            raise ValueError("Некорректный файл проверки Telegram")
     if (stage / "cancelled").exists():
         return
     (stage / "ready").write_text("ready")
@@ -229,7 +249,8 @@ def check_and_launch():
         download(assets[f"TokenFarm_v{manifest['version']}.zip"], archive)
         stage_release(archive, stage, changes)
         helper = stage / "installer.exe"
-        shutil.copy2(original, helper)
+        shutil.copy2(stage / manifest["files"]["app"]["name"], helper)
+        (stage / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
         arguments = [arg for arg in sys.argv[1:] if arg == "--test-telegram"]
         plan = {"folder": str(original.parent), "original": str(original),
                 "changes": changes, "new_exe": manifest["files"]["app"]["name"],

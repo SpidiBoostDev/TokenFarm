@@ -33,7 +33,7 @@ if not url.startswith("https://") or not key:
 Path("build_config.py").write_text(f"RELAY_URL = {url!r}\nCLIENT_KEY = {key!r}\n", encoding="utf-8")
 exe = f"TokenFarm_v{VERSION}.exe"
 command = [sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--onefile",
-           "--windowed", "--uac-admin", "--name", exe[:-4], "--icon", "assets/icon.ico",
+           "--windowed", "--name", exe[:-4], "--icon", "assets/icon.ico",
            "--additional-hooks-dir", "hooks", "--hidden-import", "PIL._tkinter_finder",
            "--hidden-import", "build_config"]
 for name in ("templates", "assets", "fonts", "tessdata"):

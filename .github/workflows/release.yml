@@ -1,0 +1,79 @@
+name: Windows release
+on:
+  push:
+    branches: [main]
+    paths:
+      - '*.py'
+      - 'tools/**'
+      - 'tests/**'
+      - 'hooks/**'
+      - 'requirements-build-lock.txt'
+      - '.github/workflows/release.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: windows-release
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - uses: actions/checkout@v4
+        with:
+          repository: kiingofhate/pirate-token-farm
+          ref: 765abf0ac9e6837265674f7eaa5b3c715b00fe65
+          path: upstream-assets
+          sparse-checkout: |
+            templates
+            assets
+            fonts
+          persist-credentials: false
+      - name: Verify source assets
+        run: |
+          foreach ($dir in 'assets', 'fonts', 'templates') {
+            Copy-Item "upstream-assets/$dir" . -Recurse
+          }
+          python tools/prepare_test.py
+      - run: python -m pip install -r requirements-build-lock.txt
+      - run: python -m unittest discover -s tests
+      - name: Build Windows executable and archive
+        env:
+          RELAY_URL: https://tokenfarm-seven.vercel.app/api/notify
+          CLIENT_KEY: ${{ secrets.CLIENT_KEY }}
+        run: python tools/build_release.py
+      - run: python tools/smoke_update.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TokenFarm-Windows
+          path: |
+            dist/TokenFarm_v*.exe
+            dist/TokenFarm_v*.zip
+            dist/update.json
+          if-no-files-found: error
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: TokenFarm-Windows
+      - name: Verify notification delivery and publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CLIENT_KEY: ${{ secrets.CLIENT_KEY }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          version=$(jq -er .version update.json)
+          if gh release view "v$version" >/dev/null 2>&1; then exit 0; fi
+          test -n "$CLIENT_KEY"
+          curl --silent --show-error --fail --max-time 25 -H "Authorization: Bearer $CLIENT_KEY" -H 'Content-Type: application/json' --data '{"event":"test"}' https://tokenfarm-seven.vercel.app/api/notify | jq -e '.delivered == true'
+          gh release create "v$version" "TokenFarm_v$version.exe" "TokenFarm_v$version.zip" update.json --target "$GITHUB_SHA" --title "TokenFarm v$version" --notes "Windows x64. Проверка Telegram доступна через Test-Telegram.cmd."

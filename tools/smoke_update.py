@@ -13,9 +13,9 @@ import updater
 
 with tempfile.TemporaryDirectory(prefix="tokenfarm-smoke-") as temp:
     base = Path(temp)
-    install, stage = base / "install", base / "stage"
+    install, stage = base / "install", base / "TokenFarm" / "updates" / "stage-smoke"
     install.mkdir()
-    stage.mkdir()
+    stage.mkdir(parents=True)
     built = next(Path("dist").glob("TokenFarm_v*.exe")).resolve()
     old = install / "TokenFarm_v0.9.0.exe"
     shutil.copy2(built, old)
@@ -24,6 +24,7 @@ with tempfile.TemporaryDirectory(prefix="tokenfarm-smoke-") as temp:
     (install / "telegram-relay.json").write_text("retired")
     shutil.copy2("dist/Test-Telegram.cmd", stage / "Test-Telegram.cmd")
     manifest = json.loads(Path("dist/update.json").read_text(encoding="utf-8"))
+    (stage / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
     changes = updater.plan_changes(install, old, manifest)
     parent = updater.start_process(old, ["--self-test-wait"])
     shutil.copy2(built, stage / "installer.exe")
@@ -32,7 +33,7 @@ with tempfile.TemporaryDirectory(prefix="tokenfarm-smoke-") as temp:
             "new_exe": built.name, "pids": [parent.pid], "arguments": ["--self-test"]}
     plan_file = stage / "plan.json"
     plan_file.write_text(json.dumps(plan), encoding="utf-8")
-    env = {**os.environ, "PYINSTALLER_RESET_ENVIRONMENT": "1", "TOKENFARM_SELFTEST_RECEIPT": str(receipt)}
+    env = {**os.environ, "PYINSTALLER_RESET_ENVIRONMENT": "1", "LOCALAPPDATA": str(base), "TOKENFARM_SELFTEST_RECEIPT": str(receipt)}
     helper = subprocess.Popen([str(stage / "installer.exe"), "--apply-update", str(plan_file)], env=env)
     parent.wait(timeout=60)
     helper.wait(timeout=90)
