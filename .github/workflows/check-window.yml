@@ -45,3 +45,41 @@ jobs:
           $left = Get-Process -Name $name -ErrorAction SilentlyContinue | Where-Object Path -eq $exe
           if ($left) { throw 'A TokenFarm process remained after closing the window' }
           Write-Host 'Duplicate exited, window closed, zero TokenFarm processes remain.'
+      - name: Open a previous release and verify the live update
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          $manifest = Get-Content -Raw update.json | ConvertFrom-Json
+          $releases = gh api "repos/$env:GH_REPO/releases" | ConvertFrom-Json
+          $previous = $releases | Where-Object {
+            -not $_.draft -and -not $_.prerelease -and
+            $_.tag_name -match '^v\d+\.\d+\.\d+$' -and
+            [version]($_.tag_name.Substring(1)) -lt [version]$manifest.version
+          } | Sort-Object { [version]($_.tag_name.Substring(1)) } -Descending | Select-Object -First 1
+          if (-not $previous) { Write-Host 'First release'; exit 0 }
+          $dir = New-Item live-update -ItemType Directory
+          gh release download $previous.tag_name --dir $dir.FullName --pattern '*.exe'
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $old = (Get-ChildItem "$dir/*.exe").FullName
+          $new = Join-Path $dir $manifest.files.app.name
+          $name = [IO.Path]::GetFileNameWithoutExtension($new)
+          $process = Start-Process $old -PassThru
+          $deadline = (Get-Date).AddSeconds(180)
+          do {
+            Start-Sleep -Seconds 1
+            $window = Get-Process -Name $name -ErrorAction SilentlyContinue |
+              Where-Object { $_.Path -eq $new -and $_.MainWindowTitle -eq 'TokenFarm' } |
+              Select-Object -First 1
+          } until ($window -or (Get-Date) -gt $deadline)
+          if (-not $window) {
+            Get-Content "$env:LOCALAPPDATA/TokenFarm/Update-error.txt" -ErrorAction SilentlyContinue
+            throw 'The updated window did not appear'
+          }
+          if (-not $process.HasExited -or (Test-Path $old)) { throw 'Old version remained' }
+          if ((Get-FileHash $new).Hash -ne $manifest.files.app.sha256) { throw 'Wrong version after update' }
+          foreach ($file in 'Test-Telegram.cmd', 'LICENSE', 'Обновление.txt') {
+            if (Test-Path (Join-Path $dir $file)) { throw "Added absent component: $file" }
+          }
+          if (-not $window.CloseMainWindow() -or -not $window.WaitForExit(30000)) { throw 'Updated window did not close' }
+          Write-Host "Updated $($previous.tag_name) to $($manifest.version), reopened and closed."
