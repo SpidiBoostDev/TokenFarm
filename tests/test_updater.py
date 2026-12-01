@@ -13,8 +13,8 @@ class Updates(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
-        self.folder = Path(self.temp.name, "install")
-        self.stage = Path(self.temp.name, "stage")
+        self.folder = Path(self.temp.name).resolve() / "install"
+        self.stage = Path(self.temp.name).resolve() / "stage"
         self.folder.mkdir()
         self.stage.mkdir()
         self.old = self.folder / "TokenFarm_v0.9.0.exe"
