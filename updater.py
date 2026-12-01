@@ -15,7 +15,7 @@ import time
 import urllib.request
 import zipfile
 
-VERSION = "1.0.0"
+VERSION = "1.0.1"
 REPOSITORY = "SpidiBoostDev/TokenFarm"
 LATEST = f"https://api.github.com/repos/{REPOSITORY}/releases/latest"
 COMPONENTS = {

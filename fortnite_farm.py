@@ -1120,6 +1120,18 @@ class TokenAlerts:
 
     def scan(self, gray, reader, app, reward=False):
         height, width = gray.shape
+        if not reward:
+            # The match banner has two bright centered lines above the crosshair.
+            half = min(width // 2, round(height * .28))
+            banner = gray[round(height * .278):round(height * .368),
+                          width // 2 - half:width // 2 + half]
+            if banner.size:
+                scale = 1440 / height
+                banner = cv2.resize(banner, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
+                mask = 255 - cv2.inRange(banner, 205, 255)
+                if self.matches(reader._read(mask, reader.tess.PSM.SINGLE_BLOCK)):
+                    self.queue(app)
+                    return
         region = gray[int(height*.035):int(height*(.88 if reward else .62)),
                       int(width*(.01 if reward else .12)):int(width*(.97 if reward else .88))]
         if width > 1600:
