@@ -5650,17 +5650,8 @@ def main() -> None:
     if owns_instance and check_and_launch():
         return
     if "--test-telegram" in sys.argv:
-        try:
-            if not _LOCAL_TOKEN_NOTIFIER.send("/test"):
-                raise ValueError("нет подтверждения")
-            messagebox.showinfo(APP_NAME, "Проверка доставлена в Telegram.")
-        except Exception as error:
-            message = f"Нет подтверждения от сервера.\n\n{error}"
-            try:
-                (ROOT / "Telegram-diagnostic.txt").write_text(message, encoding="utf-8")
-            except OSError:
-                pass
-            messagebox.showerror(APP_NAME, message + "\n\nПодробности сохранены в Telegram-diagnostic.txt.")
+        from telegram_test import run_test
+        run_test(_LOCAL_TOKEN_NOTIFIER, ROOT / "Telegram-diagnostic.txt")
         return
     root = tk.Tk()
     app = App(root)
