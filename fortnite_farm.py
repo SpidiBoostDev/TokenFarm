@@ -5644,9 +5644,10 @@ def main() -> None:
     if "--apply-update" in sys.argv:
         apply_pending(sys.argv[sys.argv.index("--apply-update") + 1])
         return
-    if not acquire_single_instance():
+    owns_instance = acquire_single_instance()
+    if not owns_instance and "--test-telegram" not in sys.argv:
         return
-    if check_and_launch():
+    if owns_instance and check_and_launch():
         return
     if "--test-telegram" in sys.argv:
         try:

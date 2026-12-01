@@ -39,6 +39,21 @@ class Updates(unittest.TestCase):
         self.assertEqual((self.folder / "Test-Telegram.cmd").read_text(), "new test")
         self.assertFalse((self.folder / "telegram-relay.json").exists())
 
+    def test_retired_env_only_removed_if_it_matches_previous_distribution(self):
+        env = self.folder / ".env"
+        env.write_bytes(b"packaged config")
+        self.manifest["retired_files"] = {".env": [u.sha256(env)]}
+        self.manifest["files"]["new_optional"] = {"name": "new-optional.txt", "sha256": "0"*64}
+        u.validate_manifest(self.manifest)
+        plan = u.plan_changes(self.folder, self.old, self.manifest)
+        self.assertIn(".env", [change["old"] for change in plan])
+        env.write_bytes(b"user config")
+        plan = u.plan_changes(self.folder, self.old, self.manifest)
+        self.assertNotIn(".env", [change["old"] for change in plan])
+        u.apply_changes(self.folder, self.stage, plan)
+        self.assertEqual(env.read_bytes(), b"user config")
+        self.assertFalse((self.folder / "new-optional.txt").exists())
+
     def test_removed_component_is_deleted(self):
         (self.folder / "Test-Telegram.cmd").write_text("old test")
         self.manifest["files"].pop("test")

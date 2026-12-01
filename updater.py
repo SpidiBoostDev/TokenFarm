@@ -15,7 +15,7 @@ import time
 import urllib.request
 import zipfile
 
-VERSION = "1.0.1"
+VERSION = "1.0.2"
 REPOSITORY = "SpidiBoostDev/TokenFarm"
 LATEST = f"https://api.github.com/repos/{REPOSITORY}/releases/latest"
 COMPONENTS = {
@@ -56,10 +56,18 @@ def validate_manifest(manifest):
     if "app" not in files:
         raise ValueError("В обновлении отсутствует приложение")
     for component, entry in files.items():
-        if component not in allowed or entry["name"] != allowed[component]:
+        name = entry["name"]
+        if not isinstance(name, str) or not re.fullmatch(r"[\w .-]+", name) or name in (".", ".."):
+            raise ValueError("Небезопасное имя компонента")
+        if component in allowed and name != allowed[component]:
             raise ValueError("Неверный компонент обновления")
         if not re.fullmatch("[0-9a-f]{64}", entry["sha256"]):
             raise ValueError("Неверная контрольная сумма")
+    for name, hashes in manifest.get("retired_files", {}).items():
+        if (name != ".env" or not isinstance(hashes, list)
+                or any(not isinstance(digest, str) or not re.fullmatch("[0-9a-f]{64}", digest)
+                       for digest in hashes)):
+            raise ValueError("Неверное описание удаленного файла")
     return manifest
 
 
@@ -85,6 +93,10 @@ def plan_changes(folder, current_exe, manifest):
                             "sha256": entry["sha256"] if entry else None})
     for name in OBSOLETE:
         if (folder / name).is_file():
+            changes.append({"old": name, "new": None, "sha256": None})
+    for name, hashes in manifest.get("retired_files", {}).items():
+        path = folder / name
+        if name == ".env" and path.is_file() and not path.is_symlink() and sha256(path) in hashes:
             changes.append({"old": name, "new": None, "sha256": None})
     return changes
 
@@ -122,7 +134,7 @@ def stage_release(archive, stage, changes):
 def apply_changes(folder, stage, changes):
     """All inputs are verified before moving any installed file. Roll back partial failures."""
     folder, stage = Path(folder).resolve(), Path(stage).resolve()
-    permitted = {name for names in COMPONENTS.values() for name in names} | set(OBSOLETE)
+    permitted = {name for names in COMPONENTS.values() for name in names} | set(OBSOLETE) | {".env"}
     for entry in changes:
         for name in (entry["old"], entry["new"]):
             if name is not None and (Path(name).name != name or
